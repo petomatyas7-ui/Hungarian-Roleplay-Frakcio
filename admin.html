@@ -1,0 +1,321 @@
+
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Frakciópályázat – Admin</title>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;min-height:100vh;color:#fff;
+ font-family:Arial,sans-serif;
+ background:radial-gradient(ellipse at 20% 20%,#20234d 0%,transparent 45%),
+ radial-gradient(ellipse at 80% 80%,#241344 0%,transparent 45%),
+ linear-gradient(135deg,#050713,#0b1026 55%,#090617);
+ overflow-x:hidden
+}
+#stars{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+main{position:relative;z-index:1;max-width:1000px;margin:auto;padding:35px 18px}
+header{text-align:center;margin:25px 0 35px}
+header h1{font-size:30px;margin:0 0 10px;text-shadow:0 0 20px #8792ff}
+header p{color:#aeb8dc}
+.panel{
+ background:rgba(13,17,39,.82);border:1px solid rgba(151,164,255,.2);
+ border-radius:18px;padding:24px;margin-bottom:20px;
+ box-shadow:0 10px 40px #0005;backdrop-filter:blur(12px)
+}
+button{
+ border:0;border-radius:10px;padding:12px 18px;
+ color:white;font-weight:bold;cursor:pointer;
+ background:linear-gradient(120deg,#5968df,#8655ce);
+ transition:.2s
+}
+button:hover{transform:translateY(-2px);filter:brightness(1.15)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.google{width:100%;max-width:320px}
+.center{text-align:center}
+.hidden{display:none!important}
+.muted{color:#aeb8dc}
+.application{
+ background:#111831;border:1px solid #343d69;
+ border-radius:14px;padding:18px;margin:15px 0
+}
+.application h3{margin-top:0;color:#dce1ff}
+.application p{color:#c3cbea;overflow-wrap:anywhere;line-height:1.5}
+.status{display:inline-block;padding:6px 11px;border-radius:20px;background:#30385b;font-size:12px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}
+.accept{background:linear-gradient(120deg,#168b65,#25ad81)}
+.reject{background:linear-gradient(120deg,#a73555,#e04c68)}
+textarea{
+ width:100%;min-height:90px;background:#090e20;color:white;
+ border:1px solid #48527e;border-radius:10px;padding:12px;margin-top:12px;
+ resize:vertical
+}
+.copy{margin-top:8px;background:#4654a8}
+#message{margin-top:15px;color:#b9c6ff}
+@media(max-width:500px){
+ main{padding:20px 12px}
+ .panel{padding:17px}
+ header h1{font-size:25px}
+}
+</style>
+</head>
+
+<body>
+<canvas id="stars"></canvas>
+
+<main>
+<header>
+ <h1>✦ Frakciópályázat ✦</h1>
+ <p>Adminisztrációs központ</p>
+</header>
+
+<section class="panel center" id="loginPanel">
+ <h2>Admin bejelentkezés</h2>
+ <p class="muted">Jelentkezz be a jogosult Google-fiókkal.</p>
+ <button class="google" id="loginBtn">Google-belépés</button>
+ <p id="loginMessage" class="muted"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+ <div class="panel">
+  <h2>✦ Vezérlőpult</h2>
+  <p id="adminEmail" class="muted"></p>
+  <button id="refreshBtn">Pályázatok frissítése</button>
+  <button id="logoutBtn">Kijelentkezés</button>
+  <p id="message"></p>
+ </div>
+
+ <div class="panel">
+  <h2>Beérkezett pályázatok</h2>
+  <div id="applications">
+   <p class="muted">Pályázatok betöltése...</p>
+  </div>
+ </div>
+</section>
+</main>
+
+<script>
+const firebaseConfig = {
+ apiKey: "AIzaSyDNrEChFBrlhdHQ9MXx0P7yhXPTOy6STxQ",
+ authDomain: "hungarian-roleplay-frakcio.firebaseapp.com",
+ projectId: "hungarian-roleplay-frakcio",
+ storageBucket: "hungarian-roleplay-frakcio.firebasestorage.app",
+ messagingSenderId: "727190683931",
+ appId: "1:727190683931:web:dc0224ad3c9e15efc1d3be",
+ measurementId: "G-V2QWDF7567"
+};
+
+const ADMIN_EMAIL = "peto.matyas.7@gmail.com";
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+
+let currentToken = null;
+
+const loginPanel = document.getElementById("loginPanel");
+const dashboard = document.getElementById("dashboard");
+const applicationsBox = document.getElementById("applications");
+const loginMessage = document.getElementById("loginMessage");
+const message = document.getElementById("message");
+
+document.getElementById("loginBtn").onclick = async () => {
+ try {
+  loginMessage.textContent = "Bejelentkezés...";
+  const provider = new firebase.auth.GoogleAuthProvider();
+  await auth.signInWithPopup(provider);
+ } catch(error) {
+  loginMessage.textContent = "Hiba: " + error.message;
+ }
+};
+
+document.getElementById("logoutBtn").onclick = () => auth.signOut();
+document.getElementById("refreshBtn").onclick = loadApplications;
+
+auth.onAuthStateChanged(async user => {
+ if(!user){
+  currentToken = null;
+  loginPanel.classList.remove("hidden");
+  dashboard.classList.add("hidden");
+  return;
+ }
+
+ if(!user.email || user.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()){
+  await auth.signOut();
+  loginMessage.textContent = "Nincs jogosultságod az adminfelülethez.";
+  return;
+ }
+
+ try{
+  currentToken = await user.getIdToken(true);
+  document.getElementById("adminEmail").textContent = user.email;
+  loginPanel.classList.add("hidden");
+  dashboard.classList.remove("hidden");
+  await loadApplications();
+ }catch(error){
+  message.textContent = "Bejelentkezési hiba: " + error.message;
+ }
+});
+
+async function api(url,options={}){
+ const response = await fetch(url,{
+  ...options,
+  headers:{
+   "Content-Type":"application/json",
+   "Authorization":"Bearer "+currentToken,
+   ...(options.headers || {})
+  }
+ });
+ const data = await response.json();
+ if(!response.ok) throw new Error(data.error || "Szerverhiba");
+ return data;
+}
+
+function addText(parent,tag,value){
+ const element = document.createElement(tag);
+ element.textContent = value ?? "";
+ parent.appendChild(element);
+ return element;
+}
+
+async function loadApplications(){
+ applicationsBox.textContent = "Betöltés...";
+ message.textContent = "";
+
+ try{
+  const data = await api("/api/admin/applications");
+  applicationsBox.replaceChildren();
+
+  if(!data.applications || data.applications.length===0){
+   addText(applicationsBox,"p","Még nincs beérkezett pályázat.");
+   return;
+  }
+
+  data.applications.forEach(item=>{
+   const card = document.createElement("article");
+   card.className = "application";
+
+   addText(card,"h3",item.faction || "Névtelen frakció");
+   addText(card,"p","Discord: "+(item.discord || item.discordUsername || "Ismeretlen"));
+   addText(card,"p","Kategória: "+(item.category || "-"));
+   addText(card,"p","Leírás: "+(item.description || "-"));
+   addText(card,"p","Beküldés: "+(item.createdAt ? new Date(item.createdAt).toLocaleString("hu-HU") : "Ismeretlen"));
+
+   const status = addText(card,"span","Státusz: "+(item.status || "Függőben"));
+   status.className = "status";
+
+   const actions = document.createElement("div");
+   actions.className = "actions";
+
+   const accept = document.createElement("button");
+   accept.className = "accept";
+   accept.textContent = "Elfogadás";
+   accept.onclick = ()=>updateStatus(item,"Elfogadva");
+
+   const reject = document.createElement("button");
+   reject.className = "reject";
+   reject.textContent = "Elutasítás";
+   reject.onclick = ()=>updateStatus(item,"Elutasítva");
+
+   actions.append(accept,reject);
+   card.appendChild(actions);
+   applicationsBox.appendChild(card);
+  });
+ }catch(error){
+  applicationsBox.textContent = "Hiba: "+error.message;
+ }
+}
+
+async function updateStatus(item,status){
+ try{
+  await api("/api/admin/applications/"+encodeURIComponent(item.id),{
+   method:"PATCH",
+   body:JSON.stringify({status})
+  });
+
+  await loadApplications();
+
+  const text = status==="Elfogadva"
+   ? "🎉 <@"+item.discordId+"> A frakciópályázatodat elfogadtuk! Gratulálunk!"
+   : "❌ <@"+item.discordId+"> A frakciópályázatodat elutasítottuk. Köszönjük a jelentkezést!";
+
+  const card = document.createElement("div");
+  card.className = "application";
+  addText(card,"h3","Discord-üzenet");
+  const area = document.createElement("textarea");
+  area.readOnly = true;
+  area.value = text;
+  card.appendChild(area);
+
+  const copy = document.createElement("button");
+  copy.className = "copy";
+  copy.textContent = "Üzenet másolása";
+  copy.onclick = async ()=>{
+   try{
+    await navigator.clipboard.writeText(text);
+    copy.textContent = "Másolva!";
+   }catch(error){
+    area.select();
+    document.execCommand("copy");
+    copy.textContent = "Másolás megpróbálva";
+   }
+  };
+  card.appendChild(copy);
+  message.replaceChildren(card);
+ }catch(error){
+  message.textContent = "Hiba: "+error.message;
+ }
+}
+
+// Animált galaxiscsillagok
+const canvas = document.getElementById("stars");
+const ctx = canvas.getContext("2d");
+let stars = [];
+
+function resizeStars(){
+ canvas.width = window.innerWidth * devicePixelRatio;
+ canvas.height = window.innerHeight * devicePixelRatio;
+ ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+
+ stars = Array.from({length:110},()=>({
+  x:Math.random()*window.innerWidth,
+  y:Math.random()*window.innerHeight,
+  size:Math.random()*1.7+.3,
+  speed:Math.random()*.35+.08,
+  alpha:Math.random()*.7+.2,
+  phase:Math.random()*Math.PI*2
+ }));
+}
+
+function animateStars(time){
+ ctx.clearRect(0,0,window.innerWidth,window.innerHeight);
+
+ stars.forEach(star=>{
+  const glow = .35 + Math.abs(Math.sin(time*.001+star.phase))*.65;
+  ctx.beginPath();
+  ctx.arc(star.x,star.y,star.size,0,Math.PI*2);
+  ctx.fillStyle = `rgba(230,235,255,${star.alpha*glow})`;
+  ctx.shadowBlur = 7;
+  ctx.shadowColor = "#aabaff";
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  star.y += star.speed;
+  if(star.y > window.innerHeight){
+   star.y = -3;
+   star.x = Math.random()*window.innerWidth;
+  }
+ });
+
+ requestAnimationFrame(animateStars);
+}
+
+window.addEventListener("resize",resizeStars);
+resizeStars();
+requestAnimationFrame(animateStars);
+</script>
+</body>
+</html>
